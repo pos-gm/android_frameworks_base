@@ -19,6 +19,7 @@ package com.android.systemui.brightness.ui.compose
 import android.content.Context
 import android.os.Vibrator
 import android.view.MotionEvent
+import android.view.View
 import android.widget.ImageView
 import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.animateColorAsState
@@ -81,8 +82,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -415,12 +421,17 @@ private fun drawAutoBrightnessButton(
         if (autoMode) android.R.attr.state_checked else -android.R.attr.state_checked
     )
 
+    val label = stringResource(R.string.accessibility_adaptive_brightness)
     FilledIconButton(
         onClick = {
             player.playToken(if (autoMode) MSDLToken.SWITCH_OFF else MSDLToken.SWITCH_ON)
             coroutineScope.launch { onIconClick() }
         },
-        modifier = Modifier.size(dimensions.trackHeight), // Match brightness bar height
+        modifier = Modifier.size(dimensions.trackHeight).semantics {
+            contentDescription = label
+            role = Role.Switch
+            toggleableState = ToggleableState(autoMode)
+        },
         shape = RoundedCornerShape(SliderTrackRoundedCorner), // Match brightness bar shape
         colors = IconButtonDefaults.filledIconButtonColors(containerColor = backgroundColor),
     ) {
@@ -428,6 +439,7 @@ private fun drawAutoBrightnessButton(
             modifier = Modifier.size(IconButtonDefaults.smallIconSize),
             factory = { context ->
                 ImageView(context).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     setImageResource(R.drawable.ic_qs_brightness_auto)
                     setImageState(iconState, false)
                     drawable?.jumpToCurrentState() // start in the right state, no animation
