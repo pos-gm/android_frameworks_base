@@ -100,7 +100,6 @@ import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.compose.lifecycle.DisposableEffectWithLifecycle
 import com.android.compose.modifiers.padding
 import com.android.compose.modifiers.sliderPercentage
-import com.android.compose.modifiers.thenIf
 import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.compose.ui.graphics.drawInOverlay
 import com.android.systemui.biometrics.Utils.toBitmap
@@ -153,7 +152,13 @@ fun BrightnessSlider(
     val animatedValue by
         animateFloatAsState(targetValue = value.toFloat(), label = "BrightnessSliderAnimatedValue")
     val floatValueRange = valueRange.first.toFloat()..valueRange.last.toFloat()
-    val isRestricted = restriction is PolicyRestriction.Restricted
+    val adminClick: (() -> Unit)? =
+        if (restriction is PolicyRestriction.Restricted) {
+            { onRestrictedClick(restriction) }
+        } else {
+            null
+        }
+    val sliderEnabled = enabled && adminClick == null
     val contentDescription = stringResource(R.string.accessibility_brightness)
     val interactionSource = remember { MutableInteractionSource() }
     val hapticsViewModel: SliderHapticsViewModel =
@@ -228,10 +233,10 @@ fun BrightnessSlider(
         Slider(
             value = animatedValue,
             valueRange = floatValueRange,
-            enabled = enabled,
+            enabled = sliderEnabled,
             colors = colors,
             onValueChange = {
-                if (enabled) {
+                if (sliderEnabled) {
                     if (!overriddenByAppState) {
                         hapticsViewModel.onValueChange(it)
                         value = it.toInt()
@@ -240,7 +245,7 @@ fun BrightnessSlider(
                 }
             },
             onValueChangeFinished = {
-                if (enabled) {
+                if (sliderEnabled) {
                     if (!overriddenByAppState) {
                         hapticsViewModel.onValueChangeEnded()
                         onStop(value)
@@ -257,18 +262,15 @@ fun BrightnessSlider(
                     .sliderPercentage {
                         (value - valueRange.first).toFloat() / (valueRange.last - valueRange.first)
                     }
-                    .thenIf(isRestricted) {
-                        Modifier.clickable {
-                            if (restriction is PolicyRestriction.Restricted) {
-                                onRestrictedClick(restriction)
-                            }
-                        }
-                    },
+                    .then(
+                        adminClick?.let { Modifier.clickable(enabled = enabled, onClick = it) }
+                            ?: Modifier
+                    ),
             interactionSource = interactionSource,
             thumb = {
                 SliderDefaults.Thumb(
                     interactionSource = interactionSource,
-                    enabled = enabled,
+                    enabled = sliderEnabled,
                     thumbSize = DpSize(dimensions.thumbWidth, dimensions.thumbHeight),
                     colors = colors,
                 )
@@ -357,6 +359,8 @@ fun BrightnessSlider(
 
         if (hasAutoBrightness) {
             drawAutoBrightnessButton(
+                enabled = enabled,
+                onAdminClick = adminClick,
                 autoMode = autoMode,
                 onIconClick = onIconClick,
                 colors = colors,
@@ -395,6 +399,8 @@ private fun Modifier.sliderBackground(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun drawAutoBrightnessButton(
+    enabled: Boolean,
+    onAdminClick: (() -> Unit)?,
     autoMode: Boolean,
     onIconClick: suspend () -> Unit,
     colors: SliderColors = SystemUISliderColors.Defaults,
@@ -423,9 +429,15 @@ private fun drawAutoBrightnessButton(
 
     val label = stringResource(R.string.accessibility_adaptive_brightness)
     FilledIconButton(
+        enabled = enabled,
         onClick = {
-            player.playToken(if (autoMode) MSDLToken.SWITCH_OFF else MSDLToken.SWITCH_ON)
-            coroutineScope.launch { onIconClick() }
+            if (!enabled) return@FilledIconButton
+            if (onAdminClick != null) {
+                onAdminClick()
+            } else {
+                player.playToken(if (autoMode) MSDLToken.SWITCH_OFF else MSDLToken.SWITCH_ON)
+                coroutineScope.launch { onIconClick() }
+            }
         },
         modifier = Modifier.size(dimensions.trackHeight).semantics {
             contentDescription = label
@@ -496,7 +508,6 @@ fun BrightnessSliderContainer(
             }
         )
 
-    val isRestricted = restriction is PolicyRestriction.Restricted
     Box(
         modifier =
             modifier
@@ -505,7 +516,7 @@ fun BrightnessSliderContainer(
                 .sysuiResTag("brightness_slider")
     ) {
         BrightnessSlider(
-            enabled = enabled && !isRestricted,
+            enabled = enabled,
             gammaValue = gamma,
             valueRange = viewModel.minBrightness.value..viewModel.maxBrightness.value,
             autoMode = autoMode,
