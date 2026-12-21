@@ -66,7 +66,7 @@ constructor(
             logger.e(TAG, "enable", e)
         }
 
-        onEnabled?.run() ?: logger.w(TAG, "enable | onEnabled is null")
+        onEnabled?.run()
         Trace.endSection()
     }
 
@@ -74,11 +74,8 @@ constructor(
         execution.isMainThread()
         logger.v(TAG, "disable")
 
-        val request = currentRequest
-        if (request == null) {
-            logger.w(TAG, "disable | already disabled")
-            return
-        }
+        // The touch may have ended before the illumination surface was ready.
+        val request = currentRequest ?: return
 
         Trace.beginSection("UdfpsDisplayMode.disable")
 
@@ -91,7 +88,7 @@ constructor(
         }
 
         currentRequest = null
-        onDisabled?.run() ?: logger.w(TAG, "disable | onDisabled is null")
+        onDisabled?.run()
         Trace.endSection()
     }
 }

@@ -50,6 +50,9 @@ class UdfpsTouchOverlay(context: Context, attrs: AttributeSet?) : FrameLayout(co
     }
 
     fun configureDisplay(onDisplayConfigured: Runnable) {
+        // AOD and touch input can report the same press while the surface is still pending.
+        if (isDisplayConfigured) return
+
         isDisplayConfigured = true
         val gView = ghbmView
         if (gView != null) {

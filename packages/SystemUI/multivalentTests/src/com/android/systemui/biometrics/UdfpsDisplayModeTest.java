@@ -16,8 +16,11 @@
 
 package com.android.systemui.biometrics;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -26,11 +29,14 @@ import android.content.Context;
 import android.hardware.fingerprint.IUdfpsRefreshRateRequestCallback;
 import android.os.RemoteException;
 import android.testing.TestableLooper.RunWithLooper;
+import android.view.LayoutInflater;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
 
 import com.android.systemui.SysuiTestCase;
+import com.android.systemui.biometrics.ui.view.UdfpsTouchOverlay;
+import com.android.systemui.res.R;
 import com.android.systemui.util.concurrency.FakeExecution;
 
 import org.junit.Before;
@@ -90,6 +96,55 @@ public class UdfpsDisplayModeTest extends SysuiTestCase {
         // Should unset the refresh rate and notify the caller.
         verify(mOnDisabled).run();
         verify(mDisplayCallback).onRequestDisabled(eq(DISPLAY_ID));
+    }
+
+    @Test
+    public void touchOverlayRequestsDisplayModeOncePerPress() {
+        UdfpsTouchOverlay overlay = new UdfpsTouchOverlay(mContext, null);
+        UdfpsDisplayModeProvider provider = mock(UdfpsDisplayModeProvider.class);
+        overlay.setUdfpsDisplayModeProvider(provider);
+
+        overlay.configureDisplay(mOnEnabled);
+        overlay.configureDisplay(mOnEnabled);
+        verify(provider).enable(any(Runnable.class));
+
+        overlay.unconfigureDisplay();
+        verify(provider).disable(null);
+        overlay.configureDisplay(mOnEnabled);
+        verify(provider, times(2)).enable(any(Runnable.class));
+    }
+
+    @Test
+    public void touchOverlayWaitsForSurfaceBeforeEnablingDisplayMode() {
+        UdfpsTouchOverlay overlay = (UdfpsTouchOverlay) LayoutInflater.from(mContext)
+                .inflate(R.layout.udfps_touch_overlay, null, false);
+        UdfpsSurfaceView view = overlay.requireViewById(R.id.hbm_view);
+        UdfpsDisplayModeProvider provider = mock(UdfpsDisplayModeProvider.class);
+        overlay.setUdfpsDisplayModeProvider(provider);
+
+        overlay.configureDisplay(mOnEnabled);
+        overlay.configureDisplay(mOnEnabled);
+        verifyNoMoreInteractions(provider);
+
+        view.surfaceCreated(view.getHolder());
+        verify(provider).enable(any(Runnable.class));
+    }
+
+    @Test
+    public void cancelledPressDoesNotIlluminateOnSurfaceCreation() {
+        UdfpsSurfaceView view = new UdfpsSurfaceView(mContext, null);
+        UdfpsSurfaceView.GhbmIlluminationListener firstListener =
+                mock(UdfpsSurfaceView.GhbmIlluminationListener.class);
+        UdfpsSurfaceView.GhbmIlluminationListener nextListener =
+                mock(UdfpsSurfaceView.GhbmIlluminationListener.class);
+        view.setGhbmIlluminationListener(firstListener);
+        view.startGhbmIllumination(mOnEnabled);
+        view.setGhbmIlluminationListener(null);
+
+        // The next press must not inherit the pending illumination.
+        view.setGhbmIlluminationListener(nextListener);
+        view.surfaceCreated(view.getHolder());
+        verifyNoMoreInteractions(firstListener, nextListener);
     }
 
     @Test
