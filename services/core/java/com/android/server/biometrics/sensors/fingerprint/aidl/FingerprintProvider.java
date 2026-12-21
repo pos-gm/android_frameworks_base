@@ -783,6 +783,11 @@ public class FingerprintProvider implements IBinder.DeathRecipient, ServiceProvi
         }
         mFingerprintSensors.get(sensorId).getScheduler().getCurrentClientIfMatches(
                 requestId, (client) -> {
+                    if (client == null) {
+                        Slog.d(getTag(), "onPointerUp ignored, no client for request "
+                                + requestId);
+                        return;
+                    }
                     if (!(client instanceof Udfps)) {
                         Slog.e(getTag(), "onPointerUp received during client: " + client);
                         return;
