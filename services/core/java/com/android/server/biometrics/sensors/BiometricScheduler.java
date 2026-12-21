@@ -686,7 +686,7 @@ public class BiometricScheduler<T, U> {
     public void startWatchdog() {
         final BiometricSchedulerOperation operation = mCurrentOperation;
         if (operation == null) {
-            Slog.e(TAG, "Current operation is null,no need to start watchdog");
+            // Keyguard can request the watchdog after authentication has already finished.
             return;
         }
         mHandler.postDelayed(() -> {
