@@ -16,11 +16,17 @@
 
 package com.android.settingslib.display;
 
+import android.content.res.Resources;
 import android.os.SystemProperties;
+import android.util.Log;
 import android.util.MathUtils;
+
+import com.android.internal.annotations.VisibleForTesting;
 
 /** Utility methods for calculating the display brightness. */
 public class BrightnessUtils {
+
+    private static final String TAG = "BrightnessUtils";
 
     public static final boolean sDisableGammaConversion =
             SystemProperties.getBoolean("sys.brightness.disable_gamma_conversion", false);
@@ -33,6 +39,13 @@ public class BrightnessUtils {
     private static final float A = 0.17883277f;
     private static final float B = 0.28466892f;
     private static final float C = 0.55991073f;
+
+    // Accepted range for config_brightnessSliderPowerExponent. 0 turns the power curve off.
+    private static final float POWER_EXPONENT_MIN = 1f;
+    private static final float POWER_EXPONENT_MAX = 4f;
+
+    // Exponent of the optional power curve, read on first use. 0 keeps the HLG curve.
+    private static volatile Float sPowerExponent;
 
     /**
      * A function for converting from the gamma space that the slider works in to the
@@ -63,6 +76,11 @@ public class BrightnessUtils {
             return Math.round(MathUtils.lerp(min, max, normalizedVal));
         }
 
+        final float exponent = getPowerExponent();
+        if (exponent != 0f) {
+            return Math.round(powerToLinear(normalizedVal, exponent, min, max));
+        }
+
         final float ret;
         if (normalizedVal <= R) {
             ret = MathUtils.sq(normalizedVal / R);
@@ -89,6 +107,11 @@ public class BrightnessUtils {
 
         if (sDisableGammaConversion) {
             return MathUtils.lerp(min, max, normalizedVal);
+        }
+
+        final float exponent = getPowerExponent();
+        if (exponent != 0f) {
+            return powerToLinear(normalizedVal, exponent, min, max);
         }
 
         final float ret;
@@ -147,6 +170,13 @@ public class BrightnessUtils {
             return Math.round(MathUtils.lerp(GAMMA_SPACE_MIN, GAMMA_SPACE_MAX, normalizedVal));
         }
 
+        final float exponent = getPowerExponent();
+        if (exponent != 0f) {
+            final float normalizedVal = MathUtils.constrain(MathUtils.norm(min, max, val), 0, 1);
+            final float ret = (float) Math.pow(normalizedVal, 1.0 / exponent);
+            return Math.round(MathUtils.lerp(GAMMA_SPACE_MIN, GAMMA_SPACE_MAX, ret));
+        }
+
         // For some reason, HLG normalizes to the range [0, 12] rather than [0, 1]
         final float normalizedVal = MathUtils.norm(min, max, val) * 12;
         final float ret;
@@ -157,5 +187,60 @@ public class BrightnessUtils {
         }
 
         return Math.round(MathUtils.lerp(GAMMA_SPACE_MIN, GAMMA_SPACE_MAX, ret));
+    }
+
+    /**
+     * Maps a normalized slider position to the setting range with the power curve
+     * min + (max - min) * x^exponent. The ends map exactly to min and max.
+     */
+    private static float powerToLinear(float normalizedVal, float exponent, float min,
+            float max) {
+        final float ret = (float) Math.pow(MathUtils.constrain(normalizedVal, 0, 1), exponent);
+        if (ret >= 1f) {
+            return max;
+        }
+        return MathUtils.lerp(min, max, ret);
+    }
+
+    private static float getPowerExponent() {
+        Float exponent = sPowerExponent;
+        if (exponent == null) {
+            exponent = readPowerExponent();
+            sPowerExponent = exponent;
+        }
+        return exponent;
+    }
+
+    private static float readPowerExponent() {
+        try {
+            return sanitizePowerExponent(Resources.getSystem().getFloat(
+                    com.android.internal.R.dimen.config_brightnessSliderPowerExponent));
+        } catch (Resources.NotFoundException e) {
+            Log.w(TAG, "config_brightnessSliderPowerExponent not found, using HLG", e);
+            return 0f;
+        }
+    }
+
+    private static float sanitizePowerExponent(float exponent) {
+        if (exponent == 0f) {
+            return 0f;
+        }
+        if (!Float.isFinite(exponent) || exponent < POWER_EXPONENT_MIN
+                || exponent > POWER_EXPONENT_MAX) {
+            Log.w(TAG, "Ignoring config_brightnessSliderPowerExponent " + exponent
+                    + ", outside [" + POWER_EXPONENT_MIN + ", " + POWER_EXPONENT_MAX
+                    + "]; using HLG");
+            return 0f;
+        }
+        return exponent;
+    }
+
+    /**
+     * Overrides config_brightnessSliderPowerExponent, with the same validation. Pass null to read
+     * the resource again on next use.
+     */
+    @VisibleForTesting
+    public static void setPowerExponentForTesting(Float exponent) {
+        sPowerExponent = exponent == null ? null : sanitizePowerExponent(exponent);
     }
 }

@@ -1627,6 +1627,12 @@
          Must be in the range specified by minimum and maximum. -->
     <item name="config_screenBrightnessSettingDefaultFloat" format="float" type="dimen">-2</item>
 
+    <!-- Exponent p of an optional power curve for the brightness slider: a slider position x
+         from 0 to 1 maps to min + (max - min) * x^p of the current brightness range. Accepts
+         values from 1 to 4. 0 keeps the default Hybrid Log Gamma curve. Only the slider
+         conversions in SettingsLib use it; brightness ramps and keys do not. -->
+    <item name="config_brightnessSliderPowerExponent" format="float" type="dimen">0</item>
+
     <!-- Screen brightness used to dim the screen while dozing in a very low power state.
          May be less than the minimum allowed brightness setting
          that can be set by the user. -->
