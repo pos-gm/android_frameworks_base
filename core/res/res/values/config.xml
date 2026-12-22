@@ -1666,6 +1666,12 @@
          auto-brightness adjustment setting. -->
     <fraction name="config_autoBrightnessAdjustmentMaxGamma">300%</fraction>
 
+    <!-- Whether automatic brightness converts between nits and brightness with linear
+         splines when the display device config asks for linear interpolation of its
+         screenBrightnessMap. When false, those conversions keep using monotone cubic
+         splines whatever the display config says. -->
+    <bool name="config_autoBrightnessLinearNitsMapping">false</bool>
+
     <!-- If we allow automatic adjustment of screen brightness while dozing, how many times we want
          to reduce it to preserve the battery. Value of 100% means no scaling. Not used if there is
          a designated auto-brightness doze mapping defined in Display Device Config.

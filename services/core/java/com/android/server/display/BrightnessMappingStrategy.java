@@ -130,6 +130,9 @@ public abstract class BrightnessMappingStrategy {
                 1, 1);
         long shortTermModelTimeout = context.getResources().getInteger(
                 com.android.internal.R.integer.config_autoBrightnessShortTermModelTimeout);
+        boolean linearNitsMapping = context.getResources().getBoolean(
+                com.android.internal.R.bool.config_autoBrightnessLinearNitsMapping)
+                && displayDeviceConfig.isBrightnessMapInterpolationLinear();
 
         // Display dependent values - used for physical mapping strategy nits -> brightness
         final float[] nitsRange = displayDeviceConfig.getNits();
@@ -143,7 +146,8 @@ public abstract class BrightnessMappingStrategy {
             builder.setShortTermModelLowerLuxMultiplier(SHORT_TERM_MODEL_THRESHOLD_RATIO);
             builder.setShortTermModelUpperLuxMultiplier(SHORT_TERM_MODEL_THRESHOLD_RATIO);
             return new PhysicalMappingStrategy(builder.build(), nitsRange, brightnessRange,
-                    autoBrightnessAdjustmentMaxGamma, mode, preset, displayWhiteBalanceController);
+                    linearNitsMapping, autoBrightnessAdjustmentMaxGamma, mode, preset,
+                    displayWhiteBalanceController);
         } else if (isValidMapping(luxLevels, brightnessLevels)) {
             return new SimpleMappingStrategy(luxLevels, brightnessLevels,
                     autoBrightnessAdjustmentMaxGamma, shortTermModelTimeout, mode, preset);
@@ -834,6 +838,10 @@ public abstract class BrightnessMappingStrategy {
         // in nits.
         private Spline mBrightnessSpline;
 
+        // Interpolate nits <-> brightness linearly: the display config asks for it and
+        // config_autoBrightnessLinearNitsMapping allows it.
+        private final boolean mLinearNitsMapping;
+
         // A spline mapping from nits to the corresponding brightness value, normalized to the range
         // [0, 1.0].
         private Spline mNitsToBrightnessSpline;
@@ -879,7 +887,7 @@ public abstract class BrightnessMappingStrategy {
         private static final SimpleDateFormat FORMAT = new SimpleDateFormat("MM-dd HH:mm:ss.SSS");
 
         public PhysicalMappingStrategy(BrightnessConfiguration config, float[] nits,
-                float[] brightness, float maxGamma,
+                float[] brightness, boolean linearNitsMapping, float maxGamma,
                 @AutomaticBrightnessController.AutomaticBrightnessMode int mode, int preset,
                 @Nullable DisplayWhiteBalanceController displayWhiteBalanceController) {
 
@@ -895,6 +903,7 @@ public abstract class BrightnessMappingStrategy {
 
             mMode = mode;
             mPreset = preset;
+            mLinearNitsMapping = linearNitsMapping;
             mMaxGamma = maxGamma;
             mAutoBrightnessAdjustment = 0;
             mUserLux = INVALID_LUX;
@@ -1070,8 +1079,8 @@ public abstract class BrightnessMappingStrategy {
         public void recalculateSplines(boolean applyAdjustment, float[] adjustedNits) {
             mBrightnessRangeAdjustmentApplied = applyAdjustment;
             if (applyAdjustment) {
-                mAdjustedNitsToBrightnessSpline = Spline.createSpline(adjustedNits, mBrightness);
-                mBrightnessToAdjustedNitsSpline = Spline.createSpline(mBrightness, adjustedNits);
+                mAdjustedNitsToBrightnessSpline = createNitsSpline(adjustedNits, mBrightness);
+                mBrightnessToAdjustedNitsSpline = createNitsSpline(mBrightness, adjustedNits);
             } else {
                 mAdjustedNitsToBrightnessSpline = mNitsToBrightnessSpline;
                 mBrightnessToAdjustedNitsSpline = mBrightnessToNitsSpline;
@@ -1242,8 +1251,12 @@ public abstract class BrightnessMappingStrategy {
         }
 
         private void computeNitsBrightnessSplines(float[] nits) {
-            mNitsToBrightnessSpline = Spline.createSpline(nits, mBrightness);
-            mBrightnessToNitsSpline = Spline.createSpline(mBrightness, nits);
+            mNitsToBrightnessSpline = createNitsSpline(nits, mBrightness);
+            mBrightnessToNitsSpline = createNitsSpline(mBrightness, nits);
+        }
+
+        private Spline createNitsSpline(float[] x, float[] y) {
+            return mLinearNitsMapping ? Spline.createLinearSpline(x, y) : Spline.createSpline(x, y);
         }
 
         private void computeSpline() {

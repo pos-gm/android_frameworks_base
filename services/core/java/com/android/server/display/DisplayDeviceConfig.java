@@ -1146,6 +1146,13 @@ public class DisplayDeviceConfig {
     }
 
     /**
+     * @return true if screenBrightnessMap asks for linear interpolation between its points.
+     */
+    public boolean isBrightnessMapInterpolationLinear() {
+        return mInterpolationType == INTERPOLATION_LINEAR;
+    }
+
+    /**
      * Return the brightness mapping nits array.
      *
      * @return The brightness mapping nits array.

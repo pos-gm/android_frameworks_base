@@ -156,6 +156,11 @@ public class BrightnessMappingStrategyTest {
 
     private static final float TOLERANCE = 0.0001f;
 
+    // A brightness map whose cubic interpolation bows away from the straight segments.
+    private static final float[] PIECEWISE_RANGE_NITS = { 2.0f, 500.0f, 1200.0f, 2400.0f };
+    private static final float[] PIECEWISE_RANGE_BRIGHTNESS =
+            { 0.0f, 0.4995103f, 0.9998167f, 1.0f };
+
     @Rule
     public final TestableContext mContext = new TestableContext(
             InstrumentationRegistry.getInstrumentation().getContext());
@@ -726,6 +731,67 @@ public class BrightnessMappingStrategyTest {
         }
     }
 
+    @Test
+    public void testPhysicalStrategyHonorsLinearBrightnessMap() {
+        setUpResources();
+        setLinearNitsMappingAllowed(true);
+        BrightnessMappingStrategy physical = createPiecewiseStrategy(/* linearMap= */ true);
+        Spline linear = Spline.createLinearSpline(PIECEWISE_RANGE_BRIGHTNESS,
+                PIECEWISE_RANGE_NITS);
+        for (float brightness = 0.05f; brightness < 0.5f; brightness += 0.05f) {
+            final float nits = physical.convertToNits(brightness);
+            assertEquals(linear.interpolate(brightness), nits, 0.01f /*tolerance*/);
+            assertEquals(brightness, physical.getBrightnessFromNits(nits), TOLERANCE);
+        }
+
+        // The curve goes through nits and back, so a user point must survive the trip.
+        final float userLux = LUX_LEVELS[LUX_LEVELS.length / 2];
+        physical.addUserDataPoint(userLux, 0.1277f);
+        assertEquals(0.1277f, physical.getBrightness(userLux), TOLERANCE);
+    }
+
+    @Test
+    public void testPhysicalStrategyIgnoresLinearBrightnessMapWhenNotAllowed() {
+        setUpResources();
+        // Set explicitly: a device overlay may enable it.
+        setLinearNitsMappingAllowed(false);
+        BrightnessMappingStrategy cubic = createPiecewiseStrategy(/* linearMap= */ false);
+        BrightnessMappingStrategy linearMap = createPiecewiseStrategy(/* linearMap= */ true);
+        for (float brightness = 0.05f; brightness < 0.5f; brightness += 0.05f) {
+            assertEquals(cubic.convertToNits(brightness), linearMap.convertToNits(brightness),
+                    0.0f /*tolerance*/);
+        }
+        for (int i = 0; i < LUX_LEVELS.length; i++) {
+            assertEquals(cubic.getBrightness(LUX_LEVELS[i]),
+                    linearMap.getBrightness(LUX_LEVELS[i]), 0.0f /*tolerance*/);
+        }
+    }
+
+    @Test
+    public void testPhysicalStrategyKeepsCubicBrightnessMapByDefault() {
+        setUpResources();
+        setLinearNitsMappingAllowed(true);
+        BrightnessMappingStrategy physical = createPiecewiseStrategy(/* linearMap= */ false);
+        Spline cubic = Spline.createSpline(PIECEWISE_RANGE_BRIGHTNESS, PIECEWISE_RANGE_NITS);
+        assertEquals(cubic.interpolate(0.1277f), physical.convertToNits(0.1277f), 0.01f);
+    }
+
+    private void setLinearNitsMappingAllowed(boolean allowed) {
+        mContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.bool.config_autoBrightnessLinearNitsMapping, allowed);
+    }
+
+    private BrightnessMappingStrategy createPiecewiseStrategy(boolean linearMap) {
+        DisplayDeviceConfig ddc = new DdcBuilder().setNitsRange(PIECEWISE_RANGE_NITS)
+                .setBrightnessRange(PIECEWISE_RANGE_BRIGHTNESS)
+                .setAutoBrightnessLevelsNits(DISPLAY_LEVELS_NITS)
+                .setBrightnessMapInterpolationLinear(linearMap).build();
+        BrightnessMappingStrategy strategy = BrightnessMappingStrategy.create(mContext, ddc,
+                AUTO_BRIGHTNESS_MODE_DEFAULT, /* displayWhiteBalanceController= */ null);
+        assertNotNull("BrightnessMappingStrategy should not be null", strategy);
+        return strategy;
+    }
+
     private static class DdcBuilder {
         private DisplayDeviceConfig mDdc;
 
@@ -748,6 +814,11 @@ public class BrightnessMappingStrategyTest {
 
         DdcBuilder setBrightnessRange(float[] brightnessArray) {
             when(mDdc.getBrightness()).thenReturn(brightnessArray);
+            return this;
+        }
+
+        DdcBuilder setBrightnessMapInterpolationLinear(boolean linear) {
+            when(mDdc.isBrightnessMapInterpolationLinear()).thenReturn(linear);
             return this;
         }
 
