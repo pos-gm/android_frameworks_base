@@ -42,6 +42,8 @@ public final class SensorOverlays {
     private static final String TAG = "SensorOverlays";
 
     @NonNull private final Optional<IUdfpsOverlayController> mUdfpsOverlayController;
+    // Whether this client has shown an overlay that it has not hidden yet.
+    private boolean mShown;
 
     /**
      * Create an overlay controller for each modality.
@@ -59,7 +61,8 @@ public final class SensorOverlays {
      * @param reason reason for showing
      * @param client client performing operation
      */
-    public void show(int sensorId, @BiometricRequestConstants.RequestReason int reason,
+    public synchronized void show(int sensorId,
+            @BiometricRequestConstants.RequestReason int reason,
             @NonNull AcquisitionClient<?> client) {
         if (mUdfpsOverlayController.isPresent()) {
             final IUdfpsOverlayControllerCallback callback =
@@ -70,6 +73,7 @@ public final class SensorOverlays {
                         }
                     };
 
+            mShown = true;
             try {
                 mUdfpsOverlayController.get().showUdfpsOverlay(
                         client.getRequestId(), sensorId, reason, callback);
@@ -80,12 +84,17 @@ public final class SensorOverlays {
     }
 
     /**
-     * Hide the overlay.
+     * Hide the overlay shown by this client, if it has not been hidden yet.
+     *
+     * The controller hides whichever overlay is showing, so a repeated call could remove the
+     * overlay of the next client. This stays locked while calling the controller to keep a
+     * concurrent hide from being sent after that client starts.
      *
      * @param sensorId sensor id
      */
-    public void hide(int sensorId) {
-        if (mUdfpsOverlayController.isPresent()) {
+    public synchronized void hide(int sensorId) {
+        if (mShown) {
+            mShown = false;
             try {
                 mUdfpsOverlayController.get().hideUdfpsOverlay(sensorId);
             } catch (RemoteException e) {

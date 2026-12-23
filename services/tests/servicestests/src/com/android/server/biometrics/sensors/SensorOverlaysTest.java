@@ -19,7 +19,10 @@ package com.android.server.biometrics.sensors;
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -103,10 +106,34 @@ public class SensorOverlaysTest {
     private void testHide(IUdfpsOverlayController udfps)
             throws Exception {
         final SensorOverlays sensorOverlays = new SensorOverlays(udfps);
+        sensorOverlays.show(SENSOR_ID, BiometricRequestConstants.REASON_UNKNOWN,
+                mAcquisitionClient);
         sensorOverlays.hide(SENSOR_ID);
 
         if (udfps != null) {
             verify(mUdfpsOverlayController).hideUdfpsOverlay(eq(SENSOR_ID));
         }
+    }
+
+    @Test
+    public void testHideUdfps_withoutShow() throws Exception {
+        new SensorOverlays(mUdfpsOverlayController).hide(SENSOR_ID);
+
+        verify(mUdfpsOverlayController, never()).hideUdfpsOverlay(anyInt());
+    }
+
+    @Test
+    public void testLateHide_keepsOverlayOfNextClient() throws Exception {
+        final SensorOverlays first = new SensorOverlays(mUdfpsOverlayController);
+        final SensorOverlays next = new SensorOverlays(mUdfpsOverlayController);
+
+        first.show(SENSOR_ID, BiometricRequestConstants.REASON_AUTH_BP, mAcquisitionClient);
+        first.hide(SENSOR_ID);
+        next.show(SENSOR_ID, BiometricRequestConstants.REASON_AUTH_KEYGUARD, mAcquisitionClient);
+        first.hide(SENSOR_ID);
+        verify(mUdfpsOverlayController, times(1)).hideUdfpsOverlay(eq(SENSOR_ID));
+
+        next.hide(SENSOR_ID);
+        verify(mUdfpsOverlayController, times(2)).hideUdfpsOverlay(eq(SENSOR_ID));
     }
 }
